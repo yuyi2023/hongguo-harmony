@@ -1,0 +1,40 @@
+# ---------- 构建与依赖 ----------
+build/
+**/build/
+.hvigor/
+**/.hvigor/
+oh_modules/
+**/oh_modules/
+node_modules/
+**/node_modules/
+.cxx/
+**/.cxx/
+.preview/
+**/.preview/
+*.hap
+*.har
+*.hsp
+*.app
+
+# ---------- 签名与本地配置（不入库） ----------
+build-profile.json5
+*.p12
+*.cer
+*.p7b
+*.jks
+*.keystore
+*.pem
+*.key
+local.properties
+
+# ---------- IDE / 系统 ----------
+.idea/
+.vscode/
+.DS_Store
+*.log
+
+# ---------- 根目录调试采集（截图与布局导出，非源码） ----------
+/*.jpeg
+/*.jpg
+/*.png
+/*.json
