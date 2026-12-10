@@ -109,7 +109,7 @@ guoapp-harmony/
 
 ## 版本
 
-当前版本 `2.0.13`。版本号与标签规范见 [VERSIONING.md](VERSIONING.md)。
+当前版本 `2.0.13`，变更记录见 [CHANGELOG.md](CHANGELOG.md)。版本号与标签规范见 [VERSIONING.md](VERSIONING.md)。
 
 ## 致谢
 

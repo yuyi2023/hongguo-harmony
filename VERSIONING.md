@@ -29,7 +29,7 @@ cp build-profile.example.json5 build-profile.json5   # 首次构建：复制模�
 ```
 
 3. 只提交源码、资源与文档；构建产物、`.hvigor`、`oh_modules`、签名文件由 `.gitignore` 排除。
-4. 提交并打附注标签：
+4. 提交并打附注标签，同时更新 `CHANGELOG.md` 对应版本条目：
 
 ```bash
 git add -A
@@ -38,6 +38,16 @@ git tag -a v0.7.0 -m "v0.7.0: 本批内容明细"
 ```
 
 5. 如需推送：`git push origin main --tags`。
+6. **本地发布归档（每个 GitHub 发布版本必做）**：
+
+```bash
+# 归档到 ../releases/hongguo-harmony/v<版本>/
+./scripts/archive-release.sh 2.0.13 path/to/release-notes.md
+```
+
+归档内容：签名/未签名 HAP、源码快照、`changes.md`、`release-notes.md`、`build-info.txt`、`metadata.json`、`SHA256SUMS.txt`。
+
+> 归档目录含签名 HAP（个人调试证书 + 设备信息），只保存在本机，**不要提交到 git、不要上传到 GitHub 或公开分享**。
 
 ## 回滚
 
@@ -50,6 +60,24 @@ git tag -a v0.7.0 -m "v0.7.0: 本批内容明细"
 ## 验收材料
 
 `screenshots/` 存放各版本验收拼图与原始截图，随版本一起提交，便于回溯。
+
+## 发布归档位置
+
+每个发布版本的 HAP 与变更文档归档在工作区根目录：
+
+```
+releases/hongguo-harmony/v<版本>/
+  hongguo-harmony-<版本>-signed.hap     # 本机安装验证用，勿外传
+  hongguo-harmony-<版本>-unsigned.hap   # GitHub Release 发布用
+  source-v<版本>.tar.gz                 # 对应 tag 的源码快照
+  changes.md                            # 本版本变更（取自 CHANGELOG.md）
+  release-notes.md                      # Release 说明
+  build-info.txt                        # 版本/提交/构建时间
+  metadata.json                         # 文件哈希与元数据
+  SHA256SUMS.txt
+```
+
+`_snapshots/guoapp-harmony-p1-final.tar.gz` 是早期基线，与上述发布归档并列保留。
 
 ## 版本记录
 
