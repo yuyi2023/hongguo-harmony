@@ -141,6 +141,7 @@ export class DownloadManager {
   private lastNotifyAt: number = 0;
   /** 已解析的外部下载目录（可能是所选目录下的「鸿果短剧」子目录）。 */
   private resolvedExternal: string = '';
+  private changingDirectory: boolean = false;
 
   async init(): Promise<void> {
     if (this.initialized) {
@@ -334,26 +335,20 @@ export class DownloadManager {
   }
 
   /** 通过文件描述符复制，兼容 picker 返回的 file://docs 目录 URI。 */
-  private copyToUri(sourcePath: string, destPath: string): number {
-    const source: fileIo.File = fileIo.openSync(this.ioPath(sourcePath), fileIo.OpenMode.READ_ONLY);
-    const dest: fileIo.File = fileIo.openSync(this.ioPath(destPath),
-      fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC);
-    const buffer: ArrayBuffer = new ArrayBuffer(256 * 1024);
-    let total: number = 0;
+  private async copyToUri(sourcePath: string, destPath: string, created: string[]): Promise<void> {
+    const source: fileIo.File = await fileIo.open(this.ioPath(sourcePath), fileIo.OpenMode.READ_ONLY);
     try {
-      while (true) {
-        const read: number = fileIo.readSync(source.fd, buffer);
-        if (read <= 0) {
-          break;
-        }
-        fileIo.writeSync(dest.fd, buffer.slice(0, read));
-        total += read;
+      const dest: fileIo.File = await fileIo.open(this.ioPath(destPath),
+        fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC);
+      try {
+        created.push(destPath);
+        await fileIo.copyFile(source.fd, dest.fd);
+      } finally {
+        await fileIo.close(dest);
       }
     } finally {
-      fileIo.closeSync(source);
-      fileIo.closeSync(dest);
+      await fileIo.close(source);
     }
-    return total;
   }
 
   /** 在选择的目标目录写入探针，确认持久化授权与写权限真实可用。 */
@@ -382,16 +377,22 @@ export class DownloadManager {
    * 任一步失败则删除本次复制的新文件并保留原目录。
    */
   async changeDirectory(target: string): Promise<string> {
+    if (this.changingDirectory) {
+      throw new Error('正在迁移下载文件，请稍后再试');
+    }
     const uri: string = target.endsWith('/') ? target.substring(0, target.length - 1) : target;
     if (uri.length === 0 || uri === this.currentDirectory()) {
       return '下载目录未变化';
     }
     // 切换目录前暂停正在写入的任务，排队任务保留在队列中，目录切换后继续。
-    this.pauseRunning();
     const created: string[] = [];
     const moved: DownloadTask[] = [];
     const oldPaths: string[] = [];
+    const newPaths: string[] = [];
+    this.changingDirectory = true;
     try {
+      this.pauseRunning();
+      const revision: number = AppStorage.get<number>(AppStorageKeys.DOWNLOAD_REVISION) ?? 0;
       const root: string = this.ensureExternalDir(uri);
       if (root.length === 0) {
         throw new Error('目标目录无效，请重新选择文件夹');
@@ -413,16 +414,22 @@ export class DownloadManager {
           throw new Error('目标目录存在同名但大小不同的文件：' + task.episodeTitle);
         }
         if (destSize <= 0) {
-          const copied: number = this.copyToUri(task.path, dest);
-          created.push(dest);
-          hilog.info(0x0001, TAG, 'migrated %{public}d bytes to %{public}s', copied, dest);
+          await this.copyToUri(task.path, dest, created);
+          // 复制期间用户可能清空或修改了下载列表，不能提交过期的路径。
+          if (AppStorage.get<number>(AppStorageKeys.DOWNLOAD_REVISION) !== revision) {
+            throw new Error('下载列表已变化，请重试');
+          }
+          hilog.info(0x0001, TAG, 'migrated %{public}d bytes to %{public}s', sourceSize, dest);
         }
         if (this.statUriSize(dest) !== sourceSize) {
           throw new Error('文件校验失败：' + task.episodeTitle);
         }
         moved.push(task);
         oldPaths.push(task.path);
-        task.path = dest;
+        newPaths.push(dest);
+      }
+      for (let index = 0; index < moved.length; index++) {
+        moved[index].path = newPaths[index];
       }
       this.resolvedExternal = root;
       AppStore.instance.updateSettings((settings) => {
@@ -436,7 +443,6 @@ export class DownloadManager {
       }
       this.save();
       this.notify();
-      this.pump();
       return moved.length > 0 ? '已迁移 ' + moved.length + ' 个文件' : '下载目录已更新';
     } catch (error) {
       for (const path of created) {
@@ -452,6 +458,9 @@ export class DownloadManager {
       this.notify();
       Diary.instance.warn('download', 'change fail: ' + (error as Error).message);
       throw new Error('迁移未完成，已保留原目录文件：' + (error as Error).message);
+    } finally {
+      this.changingDirectory = false;
+      this.pump();
     }
   }
 
@@ -859,7 +868,7 @@ export class DownloadManager {
   }
 
   private pump(): void {
-    if (!this.initialized || !this.networkAllowed()) {
+    if (this.changingDirectory || !this.initialized || !this.networkAllowed()) {
       return;
     }
     const limit: number = this.concurrency();
